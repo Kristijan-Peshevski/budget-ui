@@ -56,6 +56,16 @@ export interface ContractRequest {
   endDate: string
 }
 
+export interface PagedResponse<T> {
+  content: T[]
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
+  first: boolean
+  last: boolean
+}
+
 export interface InvoiceRequest {
   amount: number
   date: string
@@ -205,10 +215,41 @@ export const createContract = (payload: ContractRequest) =>
     method: "POST",
   })
 
+export const updateContract = (id: number, payload: ContractRequest) =>
+  request<ContractResponse>(`/api/contracts/${id}`, {
+    body: JSON.stringify(payload),
+    method: "PUT",
+  })
+
+export const deleteContract = (id: number) =>
+  request<void>(`/api/contracts/${id}`, {
+    method: "DELETE",
+  })
+
+export const getContractsPage = (
+  page: number,
+  size: number,
+  search = "",
+) =>
+  request<PagedResponse<ContractResponse>>(
+    `/api/contracts/paged?page=${page}&size=${size}&search=${encodeURIComponent(search)}`,
+    { method: "GET" },
+  )
+
 export const getAllInvoices = () =>
   request<InvoiceResponse[]>("/api/invoices", {
     method: "GET",
   })
+
+export const getInvoicesPage = (
+  page: number,
+  size: number,
+  search = "",
+) =>
+  request<PagedResponse<InvoiceResponse>>(
+    `/api/invoices/paged?page=${page}&size=${size}&search=${encodeURIComponent(search)}`,
+    { method: "GET" },
+  )
 
 export const createInvoice = (payload: InvoiceRequest) =>
   request<InvoiceResponse>("/api/invoices", {

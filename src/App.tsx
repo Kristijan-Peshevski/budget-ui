@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 import {
   ApiError,
+  approveAnnualBudget,
+  createAnnualBudget,
   createContract,
   createInvoice,
   deleteContract,
@@ -9,6 +11,8 @@ import {
   getAllContracts,
   getCurrentUser,
   getAllInvoices,
+  getAnnualBudgets,
+  type AnnualBudgetResponse,
   type ContractResponse,
   type InvoiceResponse,
   type UserProfileResponse,
@@ -129,7 +133,7 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   )
 }
 
-type Tab = "Dashboard" | "Contracts" | "Invoices" | "Profile"
+type Tab = "Dashboard" | "Contracts" | "Invoices" | "Budgets" | "Profile"
 
 type RecordStatus = "Активен" | "Завршен" | "На проверка" | "Одобрен" | "Платена"
 
@@ -173,91 +177,7 @@ interface Invoice {
   status: "На проверка" | "Одобрен" | "Платена"
 }
 
-const initialContracts: Contract[] = [
-  {
-    id: "ДОГ-2026-001",
-    supplier: "MDT Enterprise Solutions",
-    subject: "Cloud инфраструктура и одржување",
-    period: "01.01.2026 – 31.12.2026",
-    value: 4800000,
-    durationYears: 1,
-    year: 2026,
-    startDate: "2026-01-01",
-    endDate: "2026-12-31",
-    invoiced: 1450000,
-    status: "Активен",
-  },
-
-  {
-    id: "ДОГ-2026-002",
-    supplier: "Gov Tech Consulting",
-    subject: "Развој и имплементација на систем",
-    period: "15.03.2026 – 15.09.2026",
-    value: 3250000,
-    durationYears: 1,
-    year: 2026,
-    startDate: "2026-03-15",
-    endDate: "2026-09-15",
-    invoiced: 980000,
-    status: "Активен",
-  },
-
-  {
-    id: "ДОГ-2025-084",
-    supplier: "Nordic Data Labs",
-    subject: "Безбедносен аудит",
-    period: "01.08.2025 – 28.02.2026",
-    value: 1820000,
-    durationYears: 1,
-    year: 2025,
-    startDate: "2025-08-01",
-    endDate: "2026-02-28",
-    invoiced: 1820000,
-    status: "Завршен",
-  },
-]
-
-const initialInvoices: Invoice[] = [
-  {
-    id: "ФАК-2026-104",
-    contractId: "ДОГ-2026-001",
-    supplier: "MDT Enterprise Solutions",
-    date: "01.06.2026",
-    dueDate: "30.06.2026",
-    amount: 400000,
-    status: "Платена",
-  },
-
-  {
-    id: "ФАК-2026-098",
-    contractId: "ДОГ-2026-002",
-    supplier: "Gov Tech Consulting",
-    date: "15.05.2026",
-    dueDate: "15.06.2026",
-    amount: 812500,
-    status: "Платена",
-  },
-
-  {
-    id: "ФАК-2026-112",
-    contractId: "ДОГ-2026-001",
-    supplier: "MDT Enterprise Solutions",
-    date: "18.06.2026",
-    dueDate: "18.07.2026",
-    amount: 245000,
-    status: "На проверка",
-  },
-
-  {
-    id: "ФАК-2026-087",
-    contractId: "ДОГ-2025-084",
-    supplier: "Nordic Data Labs",
-    date: "12.02.2026",
-    dueDate: "12.03.2026",
-    amount: 610000,
-    status: "Одобрен",
-  },
-]
+const CURRENT_YEAR = new Date().getFullYear()
 
 const formatMkd = (amount: number) =>
   `${amount.toLocaleString("mk-MK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} МКД`
@@ -451,11 +371,18 @@ export default function App() {
     null,
   )
 
-  const [contracts, setContracts] = useState(initialContracts)
+  const [contracts, setContracts] = useState<Contract[]>([])
 
-  const [invoices, setInvoices] = useState(initialInvoices)
+  const [invoices, setInvoices] = useState<Invoice[]>([])
+  const [annualBudgets, setAnnualBudgets] = useState<AnnualBudgetResponse[]>([])
 
   const [contractModalOpen, setContractModalOpen] = useState(false)
+  const [budgetModalOpen, setBudgetModalOpen] = useState(false)
+  const [budgetYearInput, setBudgetYearInput] = useState(String(CURRENT_YEAR))
+  const [budgetAmountInput, setBudgetAmountInput] = useState("")
+  const [budgetSourceReference, setBudgetSourceReference] = useState("")
+  const [budgetNotesInput, setBudgetNotesInput] = useState("")
+  const [budgetFormError, setBudgetFormError] = useState("")
 
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false)
 
@@ -475,6 +402,7 @@ export default function App() {
   const [invoiceQuery, setInvoiceQuery] = useState("")
 
   const [contractYear, setContractYear] = useState("Сите")
+  const [fiscalYear, setFiscalYear] = useState(CURRENT_YEAR)
 
   const [contractStatus, setContractStatus] =
     useState<"Сите" | Contract["status"]>("Сите")
@@ -498,12 +426,25 @@ export default function App() {
   const [contractFormError, setContractFormError] = useState("")
   const [editingContractId, setEditingContractId] = useState<string | null>(null)
   const [newContractDuration, setNewContractDuration] = useState("1")
-  const [newContractYear, setNewContractYear] = useState("2026")
+  const [newContractYear, setNewContractYear] = useState(String(CURRENT_YEAR))
   const [newContractStartDate, setNewContractStartDate] = useState("")
   const [newContractEndDate, setNewContractEndDate] = useState("")
   const [invoicePage, setInvoicePage] = useState(0)
   const [contractPage, setContractPage] = useState(0)
   const pageSize = 10
+  const availableYears = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          CURRENT_YEAR,
+          ...contracts.map((item) => item.year),
+          ...annualBudgets
+            .filter((budget) => budget.status === "APPROVED")
+            .map((budget) => budget.fiscalYear),
+        ]),
+      ).sort((first, second) => second - first),
+    [annualBudgets, contracts],
+  )
 
   useEffect(() => {
     if (authView !== "app" || isResetPasswordRoute) return
@@ -512,11 +453,21 @@ export default function App() {
     setUserProfile(null)
     setContracts([])
     setInvoices([])
-    Promise.all([getCurrentUser(), getAllContracts(), getAllInvoices()])
-      .then(([profile, apiContracts, apiInvoices]) => {
+    setAnnualBudgets([])
+    Promise.all([
+      getCurrentUser(),
+      getAllContracts(),
+      getAllInvoices(),
+      getAnnualBudgets(),
+    ])
+      .then(([profile, apiContracts, apiInvoices, budgets]) => {
         const mappedContracts = apiContracts.map(mapApiContract)
         setUserProfile(profile)
+        if (profile.role !== "ROLE_ADMINISTRATOR") {
+          setActiveTab((tab) => (tab === "Budgets" ? "Dashboard" : tab))
+        }
         setContracts(mappedContracts)
+        setAnnualBudgets(budgets)
         setInvoices(
           apiInvoices.map((invoice) =>
             mapApiInvoice(
@@ -608,9 +559,33 @@ export default function App() {
     setInvoicePage((page) => Math.min(page, Math.max(0, invoicePageCount - 1)))
   }, [invoicePageCount])
 
-  const totalContracted = contracts.reduce((sum, item) => sum + item.value, 0)
-
-  const totalInvoiced = invoices.reduce((sum, item) => sum + item.amount, 0)
+  const contractsInFiscalYear = contracts.filter(
+    (contract) => contract.year === fiscalYear,
+  )
+  const fiscalYearContractIds = new Set(
+    contractsInFiscalYear.map((contract) => contract.id),
+  )
+  const invoicesInFiscalYear = invoices.filter((invoice) =>
+    fiscalYearContractIds.has(invoice.contractId),
+  )
+  const totalContracted = contractsInFiscalYear.reduce(
+    (sum, item) => sum + item.value,
+    0,
+  )
+  const totalInvoiced = invoicesInFiscalYear.reduce(
+    (sum, item) => sum + item.amount,
+    0,
+  )
+  const approvedBudgetAmount = annualBudgets
+    .filter(
+      (budget) =>
+        budget.fiscalYear === fiscalYear && budget.status === "APPROVED",
+    )
+    .reduce((sum, budget) => sum + Number(budget.amount), 0)
+  const budgetUtilization =
+    approvedBudgetAmount > 0
+      ? Math.min(100, (totalInvoiced / approvedBudgetAmount) * 100)
+      : 0
 
   const resetInvoiceForm = () => {
     setNewInvoiceNumber("")
@@ -630,10 +605,74 @@ export default function App() {
     setNewContractPeriod("")
     setNewContractValue("")
     setNewContractDuration("1")
-    setNewContractYear("2026")
+    setNewContractYear(String(CURRENT_YEAR))
     setNewContractStartDate("")
     setNewContractEndDate("")
     setContractFormError("")
+  }
+
+  const resetBudgetForm = () => {
+    setBudgetYearInput(String(CURRENT_YEAR))
+    setBudgetAmountInput("")
+    setBudgetSourceReference("")
+    setBudgetNotesInput("")
+    setBudgetFormError("")
+  }
+
+  const saveAnnualBudgetDraft = async () => {
+    const fiscalYearValue = Number(budgetYearInput)
+    const amount = Number(budgetAmountInput.replace(",", "."))
+    if (
+      !Number.isInteger(fiscalYearValue) ||
+      fiscalYearValue <= 0 ||
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      !budgetSourceReference.trim()
+    ) {
+      setBudgetFormError(
+        "Внесете валидна година, износ и референца на одобрението.",
+      )
+      return
+    }
+
+    setIsSaving(true)
+    setBudgetFormError("")
+    try {
+      const created = await createAnnualBudget({
+        fiscalYear: fiscalYearValue,
+        amount,
+        sourceReference: budgetSourceReference.trim(),
+        notes: budgetNotesInput.trim(),
+      })
+      setAnnualBudgets((items) => [created, ...items])
+      setBudgetModalOpen(false)
+      resetBudgetForm()
+    } catch (error) {
+      setBudgetFormError(
+        error instanceof Error ? error.message : "Буџетот не може да се зачува.",
+      )
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const approveBudgetDraft = async (id: number) => {
+    setIsSaving(true)
+    setAppError("")
+    try {
+      const approved = await approveAnnualBudget(id)
+      setAnnualBudgets((items) =>
+        items.map((item) => (item.id === id ? approved : item)),
+      )
+    } catch (error) {
+      setAppError(
+        error instanceof Error
+          ? error.message
+          : "Буџетот не може да се одобри.",
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const openContractEditor = (contract: Contract) => {
@@ -830,7 +869,7 @@ export default function App() {
           {
             id:
               newInvoiceNumber.trim() ||
-              `ФАК-2026-${String(items.length + 1).padStart(3, "0")}`,
+              `ФАК-${CURRENT_YEAR}-${String(items.length + 1).padStart(3, "0")}`,
             contractId: contract.id,
             supplier: contract.supplier,
             date: toDisplayDate(newInvoiceDate),
@@ -904,14 +943,18 @@ export default function App() {
     )
   }
 
+  const isBudgetAdministrator = userProfile?.role === "ROLE_ADMINISTRATOR"
+
   const navigation: { id: Tab; label: string; icon: IconName }[] = [
     { id: "Dashboard", label: "Преглед", icon: "home" },
 
     { id: "Contracts", label: "Договори", icon: "file" },
 
     { id: "Invoices", label: "Фактури", icon: "wallet" },
-
   ]
+  if (isBudgetAdministrator) {
+    navigation.push({ id: "Budgets", label: "Буџети", icon: "chart" })
+  }
 
   const pageTitle =
     activeTab === "Dashboard"
@@ -920,6 +963,8 @@ export default function App() {
         ? "Договори"
         : activeTab === "Invoices"
           ? "Фактури"
+          : activeTab === "Budgets"
+            ? "Годишни буџети"
           : "Профил"
 
   const pageDescription =
@@ -929,7 +974,9 @@ export default function App() {
         ? "Централен регистар на договори и нивната реализација."
         : activeTab === "Invoices"
           ? "Регистар на фактури поврзани со активни и завршени договори."
-          : "Прегледајте ги податоците и безбедносните поставки на вашата сметка."
+          : activeTab === "Budgets"
+            ? "Креирајте нацрт-буџети и прегледајте ги нивните одобрувања."
+            : "Прегледајте ги податоците и безбедносните поставки на вашата сметка."
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink font-sans">
@@ -1082,19 +1129,44 @@ export default function App() {
             {activeTab === "Dashboard" && (
               <>
                 <div className="flex items-center justify-between rounded-2xl border border-line bg-white px-4 py-3">
-                  <div className="flex items-center gap-2 text-sm font-semibold">
-                    <Icon name="calendar" size={17} /> Фискална 2026 година
+                  <label className="flex items-center gap-2 text-sm font-semibold">
+                    <Icon name="calendar" size={17} />
+                    <span>Фискална година</span>
+                    <select
+                      aria-label="Избери фискална година"
+                      className="rounded-lg border border-line bg-white px-2 py-1"
+                      onChange={(event) =>
+                        setFiscalYear(Number(event.target.value))
+                      }
+                      value={fiscalYear}
+                    >
+                      {availableYears.map((year) => (
+                        <option key={year} value={year}>
+                          {year}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex items-center gap-3">
+                    {isBudgetAdministrator && (
+                      <Button
+                        className="rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white"
+                        onClick={() => setActiveTab("Budgets")}
+                      >
+                        Управувај со буџети
+                      </Button>
+                    )}
+                    <span className="text-xs text-muted">
+                      Последно освежување: денес, 10:42
+                    </span>
                   </div>
-                  <span className="text-xs text-muted">
-                    Последно освежување: денес, 10:42
-                  </span>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   {[
-                    ["Одобрен буџет", totalContracted, "file"],
+                    ["Одобрен буџет", approvedBudgetAmount, "file"],
                     ["Договорени средства", totalContracted, "chart"],
                     ["Фактурирано", totalInvoiced, "wallet"],
-                    ["Преостанато", totalContracted - totalInvoiced, "check"],
+                    ["Преостанато", approvedBudgetAmount - totalInvoiced, "check"],
                   ].map(([label, amount, icon]) => (
                     <div
                       className="rounded-3xl border border-line bg-white p-5 shadow-card"
@@ -1114,7 +1186,7 @@ export default function App() {
                       <p className="mt-1 text-xs text-muted">
                         {label === "Преостанато"
                           ? "Достапни средства за реализација"
-                          : "Фискална 2026 година"}
+                          : `Фискална ${fiscalYear} година`}
                       </p>
                     </div>
                   ))}
@@ -1127,24 +1199,24 @@ export default function App() {
                           Реализација на буџетот
                         </h2>
                         <p className="mt-1 text-xs text-muted">
-                          Однос помеѓу договорените и фактурираните средства
+                          Однос помеѓу одобрениот буџет и фактурираните средства
                         </p>
                       </div>
                       <span className="text-lg font-bold text-lime-deep">
-                        {Math.round((totalInvoiced / totalContracted) * 100)}%
+                        {Math.round(budgetUtilization)}%
                       </span>
                     </div>
                     <div className="mt-6 h-4 overflow-hidden rounded-full bg-stone">
                       <div
                         className="h-full rounded-full bg-lime"
                         style={{
-                          width: `${Math.min(100, (totalInvoiced / totalContracted) * 100)}%`,
+                          width: `${budgetUtilization}%`,
                         }}
                       />
                     </div>
                     <div className="mt-4 flex justify-between text-xs text-muted">
                       <span>Фактурирано: {formatMkd(totalInvoiced)}</span>
-                      <span>Вкупно: {formatMkd(totalContracted)}</span>
+                      <span>Вкупно: {formatMkd(approvedBudgetAmount)}</span>
                     </div>
                   </section>
                   <section className="rounded-3xl border border-line bg-white p-5 shadow-card sm:p-6">
@@ -1168,7 +1240,14 @@ export default function App() {
                       type="button"
                     >
                       <span>
-                        <strong>1</strong> фактура на проверка
+                        <strong>
+                          {
+                            invoicesInFiscalYear.filter(
+                              (invoice) => invoice.status === "На проверка",
+                            ).length
+                          }
+                        </strong>{" "}
+                        фактури на проверка
                       </span>
                       <Icon name="arrow" size={16} />
                     </button>
@@ -1178,7 +1257,14 @@ export default function App() {
                       type="button"
                     >
                       <span>
-                        <strong>2</strong> активни договори
+                        <strong>
+                          {
+                            contractsInFiscalYear.filter(
+                              (contract) => contract.status === "Активен",
+                            ).length
+                          }
+                        </strong>{" "}
+                        активни договори
                       </span>
                       <Icon name="arrow" size={16} />
                     </button>
@@ -1202,7 +1288,7 @@ export default function App() {
                     </Button>
                   </div>
                   <div className="divide-y divide-line">
-                    {invoices.slice(0, 3).map((invoice) => (
+                    {invoicesInFiscalYear.slice(0, 3).map((invoice) => (
                       <div
                         className="flex items-center gap-3 p-4 sm:px-6"
                         key={invoice.id}
@@ -1267,8 +1353,11 @@ export default function App() {
                       value={contractYear}
                     >
                       <option value="Сите">Сите години</option>
-                      <option value="2026">2026</option>
-                      <option value="2025">2025</option>
+                      {availableYears.map((year) => (
+                        <option key={year} value={year}>
+                          {year}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label className="text-xs font-semibold text-muted">
@@ -1579,6 +1668,115 @@ export default function App() {
               </section>
             )}
 
+            {activeTab === "Budgets" && isBudgetAdministrator && (
+              <section className="overflow-hidden rounded-3xl border border-line bg-white shadow-card">
+                <div className="flex items-center justify-between border-b border-line p-5 sm:p-6">
+                  <div>
+                    <h2 className="text-lg font-semibold">
+                      Годишни буџети
+                    </h2>
+                    <p className="mt-1 text-xs text-muted">
+                      Нацртите стануваат видливи во прегледот по одобрување од
+                      друг администратор.
+                    </p>
+                  </div>
+                  <Button
+                    className="flex items-center gap-2 rounded-xl bg-ink px-3 py-2 text-xs font-semibold text-white"
+                    onClick={() => {
+                      resetBudgetForm()
+                      setBudgetModalOpen(true)
+                    }}
+                  >
+                    <Icon name="plus" size={15} /> Нов годишен буџет
+                  </Button>
+                </div>
+                {annualBudgets.length === 0 ? (
+                  <p className="p-10 text-center text-sm text-muted">
+                    Сè уште нема внесени годишни буџети.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[900px] text-left text-sm">
+                      <thead className="border-b border-line bg-stone/50 text-xs font-semibold text-muted">
+                        <tr>
+                          <th className="px-5 py-4">Фискална година</th>
+                          <th className="px-5 py-4">Износ</th>
+                          <th className="px-5 py-4">Извор / референца</th>
+                          <th className="px-5 py-4">Статус</th>
+                          <th className="px-5 py-4">Креирал</th>
+                          <th className="px-5 py-4">Одобрил</th>
+                          <th className="px-5 py-4 text-right">Опции</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {annualBudgets.map((budget) => (
+                          <tr key={budget.id}>
+                            <td className="px-5 py-4 font-semibold">
+                              {budget.fiscalYear}
+                            </td>
+                            <td className="px-5 py-4 font-semibold">
+                              {formatMkd(Number(budget.amount))}
+                            </td>
+                            <td className="px-5 py-4">
+                              <p>{budget.sourceReference}</p>
+                              {budget.notes && (
+                                <p className="mt-1 max-w-xs truncate text-xs text-muted">
+                                  {budget.notes}
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-5 py-4">
+                              <span
+                                className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                                  budget.status === "APPROVED"
+                                    ? "bg-lime-soft text-lime-deep"
+                                    : "bg-peach-soft text-peach-deep"
+                                }`}
+                              >
+                                {budget.status === "APPROVED"
+                                  ? "Одобрен"
+                                  : "Нацрт"}
+                              </span>
+                            </td>
+                            <td className="px-5 py-4 text-xs text-muted">
+                              {budget.createdByEmail}
+                            </td>
+                            <td className="px-5 py-4 text-xs text-muted">
+                              {budget.approvedByEmail ?? "—"}
+                            </td>
+                            <td className="px-5 py-4 text-right">
+                              {budget.status === "DRAFT" &&
+                              budget.createdByEmail !== userProfile?.email ? (
+                                <Button
+                                  className="rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                                  disabled={isSaving}
+                                  onClick={() => approveBudgetDraft(budget.id)}
+                                >
+                                  Одобри
+                                </Button>
+                              ) : budget.status === "DRAFT" ? (
+                                <span className="text-xs text-muted">
+                                  Чека друг администратор
+                                </span>
+                              ) : (
+                                <span className="text-xs text-muted">
+                                  {budget.approvedAt
+                                    ? new Date(
+                                        budget.approvedAt,
+                                      ).toLocaleDateString("mk-MK")
+                                    : ""}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
+
             {activeTab === "Profile" && <ProfilePage profile={userProfile} />}
           </div>
         </main>
@@ -1655,6 +1853,89 @@ export default function App() {
           >
             Отвори ги сите фактури
           </Button>
+        </Modal>
+      )}
+
+      {budgetModalOpen && isBudgetAdministrator && (
+        <Modal
+          onClose={() => {
+            resetBudgetForm()
+            setBudgetModalOpen(false)
+          }}
+          title="Креирај нацрт-буџет"
+        >
+          <p className="mb-4 text-sm text-muted">
+            Буџетот ќе стане активен во прегледот дури откако ќе го одобри друг
+            администратор.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="text-xs font-semibold text-muted">
+              Фискална година
+              <input
+                className="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 text-sm font-normal text-ink outline-none focus:border-ink"
+                min="1"
+                onChange={(event) => setBudgetYearInput(event.target.value)}
+                type="number"
+                value={budgetYearInput}
+              />
+            </label>
+            <label className="text-xs font-semibold text-muted">
+              Предложен буџет (МКД)
+              <input
+                className="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 text-sm font-normal text-ink outline-none focus:border-ink"
+                inputMode="decimal"
+                onChange={(event) => setBudgetAmountInput(event.target.value)}
+                placeholder="0,00"
+                value={budgetAmountInput}
+              />
+            </label>
+            <label className="text-xs font-semibold text-muted sm:col-span-2">
+              Извор / референца на одобрението
+              <input
+                className="mt-1.5 w-full rounded-xl border border-line px-3 py-2.5 text-sm font-normal text-ink outline-none focus:border-ink"
+                onChange={(event) =>
+                  setBudgetSourceReference(event.target.value)
+                }
+                placeholder="Број на одлука или документ"
+                value={budgetSourceReference}
+              />
+            </label>
+            <label className="text-xs font-semibold text-muted sm:col-span-2">
+              Забелешка (опционално)
+              <textarea
+                className="mt-1.5 min-h-20 w-full resize-y rounded-xl border border-line px-3 py-2.5 text-sm font-normal text-ink outline-none focus:border-ink"
+                onChange={(event) => setBudgetNotesInput(event.target.value)}
+                value={budgetNotesInput}
+              />
+            </label>
+          </div>
+          {budgetFormError && (
+            <p
+              className="mt-3 rounded-xl bg-peach-soft px-3 py-2 text-xs font-semibold text-peach-deep"
+              role="alert"
+            >
+              {budgetFormError}
+            </p>
+          )}
+          <div className="mt-5 flex gap-2">
+            <Button
+              className="flex-1 rounded-xl border border-line px-4 py-3 text-sm font-semibold text-muted"
+              disabled={isSaving}
+              onClick={() => {
+                resetBudgetForm()
+                setBudgetModalOpen(false)
+              }}
+            >
+              Откажи
+            </Button>
+            <Button
+              className="flex-1 rounded-xl bg-ink px-4 py-3 text-sm font-semibold text-white disabled:opacity-60"
+              disabled={isSaving}
+              onClick={saveAnnualBudgetDraft}
+            >
+              {isSaving ? "Се зачувува..." : "Испрати на одобрување"}
+            </Button>
+          </div>
         </Modal>
       )}
 

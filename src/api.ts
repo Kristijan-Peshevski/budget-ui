@@ -26,6 +26,27 @@ export interface UserProfileResponse {
   firstName: string
   lastName: string
   email: string
+  role: "ROLE_USER" | "ROLE_ADMINISTRATOR"
+}
+
+export interface AnnualBudgetResponse {
+  id: number
+  fiscalYear: number
+  amount: string | number
+  sourceReference: string
+  notes: string | null
+  status: "DRAFT" | "APPROVED"
+  createdByEmail: string
+  createdAt: string
+  approvedByEmail: string | null
+  approvedAt: string | null
+}
+
+export interface AnnualBudgetRequest {
+  fiscalYear: number
+  amount: number
+  sourceReference: string
+  notes: string
 }
 
 export interface ContractResponse {
@@ -128,20 +149,20 @@ const request = async <T,>(
   }
 
   if (!response.ok) {
+    if (response.status === 401 && path !== "/api/auth/login") {
+      localStorage.removeItem("budget-api-token")
+      throw new ApiError("Најавете се за да продолжите.")
+    }
+    if (response.status === 403) {
+      throw new ApiError("Немате дозвола за оваа операција.")
+    }
+
     let errorResponse: ErrorResponse = {}
 
     try {
       errorResponse = ((await response.json()) as ErrorResponse)
     } catch {
       throw new ApiError("Настана неочекувана грешка. Обидете се повторно.")
-    }
-
-    if (
-      (response.status === 401 || response.status === 403) &&
-      path !== "/api/auth/login"
-    ) {
-      localStorage.removeItem("budget-api-token")
-      throw new ApiError("Најавете се за да продолжите.")
     }
 
     const fieldMessage = errorResponse.fieldErrors
@@ -202,6 +223,22 @@ export const resetPassword = (
 export const getCurrentUser = () =>
   request<UserProfileResponse>("/api/auth/me", {
     method: "GET",
+  })
+
+export const getAnnualBudgets = () =>
+  request<AnnualBudgetResponse[]>("/api/budgets", {
+    method: "GET",
+  })
+
+export const createAnnualBudget = (payload: AnnualBudgetRequest) =>
+  request<AnnualBudgetResponse>("/api/budgets", {
+    body: JSON.stringify(payload),
+    method: "POST",
+  })
+
+export const approveAnnualBudget = (id: number) =>
+  request<AnnualBudgetResponse>(`/api/budgets/${id}/approve`, {
+    method: "POST",
   })
 
 export const getAllContracts = () =>
